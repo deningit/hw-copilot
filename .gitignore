@@ -1,0 +1,8 @@
+.env
+__pycache__/
+.venv/
+*.pdf
+*.docx
+!backend/tests/fixtures/*
+.DS_Store
+.idea/
