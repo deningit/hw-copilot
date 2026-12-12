@@ -1,8 +1,9 @@
+import asyncio
 from collections.abc import AsyncIterator
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException
-from openai import AsyncOpenAI, OpenAIError
+from openai import APITimeoutError, AsyncOpenAI, OpenAIError
 
 from app.config import Settings
 from app.schemas import HomeworkItem, RoutedHomework
@@ -16,7 +17,10 @@ async def get_client(settings: Config) -> AsyncIterator[AsyncOpenAI]:
     if not settings.llm_api_key.get_secret_value():
         raise HTTPException(503, "Задайте LLM_API_KEY")
     async with AsyncOpenAI(
-        api_key=settings.llm_api_key.get_secret_value(), base_url=settings.llm_base_url
+        api_key=settings.llm_api_key.get_secret_value(),
+        base_url=settings.llm_base_url,
+        timeout=settings.llm_timeout_seconds,
+        max_retries=0,
     ) as client:
         yield client
 
@@ -33,8 +37,12 @@ async def route(
     client: Annotated[AsyncOpenAI, Depends(get_client)],
 ) -> list[RoutedHomework]:
     try:
-        return [
-            await route_homework(item, client, settings.llm_model) for item in items
-        ]
+        results = []
+        for item in items:
+            async with asyncio.timeout(settings.llm_timeout_seconds):
+                results.append(await route_homework(item, client, settings.llm_model))
+        return results
+    except (APITimeoutError, TimeoutError) as exc:
+        raise HTTPException(504, "Истекло время ожидания ответа LLM") from exc
     except (OpenAIError, ValueError) as exc:
         raise HTTPException(502, "Не удалось получить разметку от LLM") from exc

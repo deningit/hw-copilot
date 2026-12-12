@@ -119,6 +119,32 @@ def test_upload_flag(mocked_api, links, manual):
     assert response.json()[0]["subtasks"][0]["needs_manual_upload"] is manual
 
 
+@pytest.mark.parametrize(
+    ("text", "page", "numbers", "expected_page", "expected_numbers"),
+    [
+        ("стр.132 в.1,7", None, [], 132, ["1", "7"]),
+        ("С.78УПР.6", 79, [], 79, ["6"]),
+        ("стр.103 вопр.5", None, ["4"], 103, ["4"]),
+        ("§34 №402, 403 и зад.5", None, [], None, ["402", "403", "5"]),
+    ],
+)
+def test_textbook_fallback(
+    mocked_api, text, page, numbers, expected_page, expected_numbers
+):
+    api, parse = mocked_api
+    ref = {"page": page, "numbers": numbers, "paragraph": None}
+    parse.return_value = completion([{"type": "gdz_lookup", "textbook_ref": ref}])
+    response = api.post(
+        "/api/route", json=[{"subject_name": "История", "description": text}]
+    )
+    assert response.status_code == 200
+    assert response.json()[0]["subtasks"][0]["textbook_ref"] == {
+        "page": expected_page,
+        "numbers": expected_numbers,
+        "paragraph": None,
+    }
+
+
 def test_contracts(mocked_api):
     api, parse = mocked_api
     assert api.get("/health").json() == {"status": "ok"}

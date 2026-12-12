@@ -28,9 +28,18 @@ class TaskType(StrEnum):
 
 class TextbookRef(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    page: int | None
-    paragraph: str | None
-    numbers: list[str]
+    page: int | None = Field(
+        description="Номер страницы после «стр.» или «с.», иначе null."
+    )
+    paragraph: str | None = Field(
+        description="Обозначение параграфа после «§», «п.» или «параграф», иначе null."
+    )
+    numbers: list[str] = Field(
+        description=(
+            "Номера упражнений, задач и вопросов после №, упр., в., вопр., зад. "
+            "Каждый номер отдельной строкой в исходном порядке; если номеров нет, верни []."
+        )
+    )
 
 
 class Subtask(BaseModel):
