@@ -1,0 +1,9 @@
+[
+  {"subject_name": "Физика", "description": "параграф 34 читать."},
+  {"subject_name": "Физкультура", "description": "Сгибание и разгибание рук, в упоре лежа - 2x19 (м), 2x12 (д)"},
+  {"subject_name": "Алгебра", "description": "Решить № 402, 403"},
+  {"subject_name": "История", "description": "стр.132 в.1,7 письменно в тетрадь. сдать тетради"},
+  {"subject_name": "История", "description": "стр.103 в.5 письменно, индивидуальные сообщения"},
+  {"subject_name": "Литература", "description": "Выполнить задания из файла.", "materials": [{"name": "task.docx", "link": "-//attachments/files/1/task.docx"}]},
+  {"subject_name": "Английский", "description": "упр 6 с 78 отчитать, прислать аудиозапись"}
+]

@@ -1,0 +1,71 @@
+from datetime import date
+from enum import StrEnum
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class Material(BaseModel):
+    name: str
+    link: str | None = None
+
+
+class HomeworkItem(BaseModel):
+    id: str | None = None
+    subject_name: str
+    description: str
+    issue_date: date | None = None
+    plan_ready_date: date | None = None
+    materials: list[Material] = Field(default_factory=list)
+
+
+class TaskType(StrEnum):
+    gdz_lookup = "gdz_lookup"
+    attachment_task = "attachment_task"
+    generate_text = "generate_text"
+    ignore = "ignore"
+
+
+class TextbookRef(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    page: int | None
+    paragraph: str | None
+    numbers: list[str]
+
+
+class Subtask(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    description: str
+    reason: str
+
+
+class TextbookTask(Subtask):
+    type: Literal[TaskType.gdz_lookup]
+    textbook_ref: TextbookRef
+
+
+class AttachmentTask(Subtask):
+    type: Literal[TaskType.attachment_task]
+
+
+class RoutedAttachment(AttachmentTask):
+    needs_manual_upload: bool
+
+
+class WritingTask(Subtask):
+    type: Literal[TaskType.generate_text]
+    output_format: Literal["report", "table", "qa", "summary", "other"]
+
+
+class IgnoredTask(Subtask):
+    type: Literal[TaskType.ignore]
+
+
+class Classification(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    subtasks: list[TextbookTask | AttachmentTask | WritingTask | IgnoredTask]
+
+
+class RoutedHomework(BaseModel):
+    homework: HomeworkItem
+    subtasks: list[TextbookTask | RoutedAttachment | WritingTask | IgnoredTask]
