@@ -3,13 +3,20 @@ from collections.abc import AsyncIterator
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException
-from openai import APITimeoutError, AsyncOpenAI, OpenAIError
+from fastapi.middleware.cors import CORSMiddleware
+from openai import APITimeoutError, AsyncOpenAI, OpenAIError, RateLimitError
 
 from app.config import Settings
 from app.schemas import HomeworkItem, RoutedHomework
 from app.services.router import route_homework
 
 app = FastAPI(title="HW Copilot")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origin_regex=Settings().cors_origin_regex,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type"],
+)
 Config = Annotated[Settings, Depends(lambda: Settings())]
 
 
@@ -44,5 +51,7 @@ async def route(
         return results
     except (APITimeoutError, TimeoutError) as exc:
         raise HTTPException(504, "Истекло время ожидания ответа LLM") from exc
+    except RateLimitError as exc:
+        raise HTTPException(429, "Превышен лимит запросов LLM") from exc
     except (OpenAIError, ValueError) as exc:
         raise HTTPException(502, "Не удалось получить разметку от LLM") from exc

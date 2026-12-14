@@ -145,6 +145,66 @@ def test_textbook_fallback(
     }
 
 
+@pytest.mark.parametrize(
+    ("description", "model_task", "expected"),
+    [
+        (
+            "Решить с листочка",
+            {"type": "attachment_task"},
+            {"type": "attachment_task", "needs_manual_upload": True},
+        ),
+        (
+            "Решить оставшиеся задания",
+            {
+                "type": "gdz_lookup",
+                "textbook_ref": {
+                    "page": None,
+                    "paragraph": None,
+                    "numbers": [],
+                },
+            },
+            {"type": "ignore", "reason": "не указаны номера или страница"},
+        ),
+        ("Заполнить базу данных в Access", {"type": "ignore"}, {"type": "ignore"}),
+        (
+            "Сделать в Excel по заданию из файла",
+            {"type": "attachment_task"},
+            {
+                "type": "attachment_task",
+                "needs_manual_upload": True,
+            },
+        ),
+    ],
+)
+def test_classroom_tasks(mocked_api, description, model_task, expected):
+    api, parse = mocked_api
+    parse.return_value = completion([model_task])
+    response = api.post(
+        "/api/route", json=[{"subject_name": "Практика", "description": description}]
+    )
+    assert response.status_code == 200
+    (task,) = response.json()[0]["subtasks"]
+    assert {key: task[key] for key in expected} == expected
+
+
+def test_extension_cors(mocked_api):
+    api, _ = mocked_api
+    origin = "chrome-extension://test-id"
+    preflight = api.options(
+        "/api/route",
+        headers={
+            "Origin": origin,
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type",
+        },
+    )
+    assert preflight.status_code == 200
+    assert preflight.headers["access-control-allow-origin"] == origin
+    response = api.post("/api/route", json=[], headers={"Origin": origin})
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == origin
+
+
 def test_contracts(mocked_api):
     api, parse = mocked_api
     assert api.get("/health").json() == {"status": "ok"}
@@ -159,6 +219,6 @@ def test_contracts(mocked_api):
 @pytest.mark.skipif(
     not Settings().llm_api_key.get_secret_value(), reason="LLM_API_KEY не задан"
 )
-def test_live_router():
+def test_integration_live_router():
     with TestClient(app) as api:
         assert_routes(api.post("/api/route", json=ITEMS))

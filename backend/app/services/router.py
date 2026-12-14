@@ -8,6 +8,7 @@ from app.schemas import (
     AttachmentTask,
     Classification,
     HomeworkItem,
+    IgnoredTask,
     RoutedAttachment,
     RoutedHomework,
     TextbookRef,
@@ -28,6 +29,13 @@ gdz_lookup: письменные вопросы и упражнения по у�
 «§34 упр.6 с.78» → gdz_lookup: paragraph="34", page=78, numbers=["6"].
 attachment_task: решение по файлу или приложенные материалы. Отнеси связанное
 с файлом действие сюда только один раз.
+Бумажная раздача («с листочка», «карточка», «распечатка») — attachment_task:
+понадобится ручная загрузка листа. Укажи источник в описании подзадачи.
+«Решить оставшиеся задания», «доделать классную работу» без номера, страницы
+и параграфа — ignore. Не придумывай ссылку на учебник.
+Практическая работа в программе («заполнить базу данных», «сделать в Excel/Access»)
+без условия и файла — ignore. Если упомянут файл с заданием — attachment_task;
+если файла нет среди материалов, понадобится ручная загрузка.
 generate_text: доклад, сообщение (в том числе устное), эссе, таблица, конспект,
 план или общие вопросы. Укажи формат report, table, qa, summary или other.
 ignore: чтение, пересказ, повторение, физические упражнения, принести вещи,
@@ -51,7 +59,9 @@ def valid_material_link(link: str | None) -> bool:
 
 def fill_textbook_ref(ref: TextbookRef, text: str) -> None:
     if ref.page is None:
-        pages = set(re.findall(r"(?<![^\W\d])(?:стр|с)\.?\s*(\d+)", text, re.IGNORECASE))
+        pages = set(
+            re.findall(r"(?<![^\W\d])(?:стр|с)\.?\s*(\d+)", text, re.IGNORECASE)
+        )
         if len(pages) == 1:
             ref.page = int(pages.pop())
     if not ref.numbers:
@@ -97,12 +107,27 @@ async def route_homework(
     manual = not item.materials or any(
         not valid_material_link(m.link) for m in item.materials
     )
-    return RoutedHomework(
-        homework=item,
-        subtasks=[
-            RoutedAttachment(**task.model_dump(), needs_manual_upload=manual)
-            if isinstance(task, AttachmentTask)
-            else task
-            for task in parsed.subtasks
-        ],
-    )
+    subtasks = []
+    for task in parsed.subtasks:
+        if isinstance(task, AttachmentTask):
+            source = item.description if len(parsed.subtasks) == 1 else task.description
+            paper = re.search(
+                r"\b(?:листочк|карточк|распечатк)\w*", source, re.IGNORECASE
+            )
+            task = RoutedAttachment(
+                **task.model_dump(), needs_manual_upload=manual or bool(paper)
+            )
+        elif isinstance(task, TextbookTask):
+            ref = task.textbook_ref
+            if (
+                ref.page is None
+                and not (ref.paragraph or "").strip()
+                and not any(n.strip() for n in ref.numbers)
+            ):
+                task = IgnoredTask(
+                    type="ignore",
+                    description=task.description,
+                    reason="не указаны номера или страница",
+                )
+        subtasks.append(task)
+    return RoutedHomework(homework=item, subtasks=subtasks)

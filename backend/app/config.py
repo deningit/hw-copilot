@@ -15,3 +15,6 @@ class Settings(BaseSettings):
     llm_base_url: str = "https://api.openai.com/v1"
     llm_model: str = "gpt-4o-mini"
     llm_timeout_seconds: PositiveFloat = 60.0
+    cors_origin_regex: str = (
+        r"chrome-extension://[a-z0-9-]+|http://(?:localhost|127\.0\.0\.1)(?::\d+)?"
+    )

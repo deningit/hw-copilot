@@ -1,0 +1,23 @@
+:root { color-scheme: light; background: #f5f7f5; color: #23342b; font: 16px/1.55 system-ui, sans-serif; }
+body { max-width: 860px; margin: 48px auto; padding: 0 20px; }
+header, .subtask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+header { justify-content: space-between; padding-bottom: 20px; border-bottom: 1px solid #d6dfd8; }
+h1, h2, p { margin: 0; }
+h1 { font-size: clamp(28px, 5vw, 44px); font-weight: 650; letter-spacing: -.04em; }
+h2 { font-size: 20px; }
+#summary, #status, small { color: #536258; }
+#status:not(:empty) { margin-top: 12px; }
+main { display: grid; gap: 14px; margin-top: 22px; }
+article { background: white; padding: 20px 24px; border: 1px solid #dde4de; border-radius: 12px; overflow-wrap: anywhere; }
+article p { margin-top: 6px; white-space: pre-line; }
+ul { padding-left: 22px; }
+button { font: inherit; background: #fff; color: #194733; border: 1px solid #aebfb4; border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+#route { background: #185a40; color: white; border-color: transparent; padding: 8px 16px; }
+button:disabled { opacity: .6; cursor: wait; }
+.subtask { margin-top: 10px; font-size: 14px; }
+.subtask-description { font-weight: 600; white-space: pre-wrap; }
+.badge { border-radius: 6px; padding: 2px 8px; font-weight: 600; }
+.gdz_lookup { background: #dceaff; color: #174587; }
+.attachment_task { background: #ffead0; color: #783900; }
+.generate_text { background: #d9f3df; color: #195e32; }
+.ignore { background: #eef0f2; color: #515966; }
