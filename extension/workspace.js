@@ -12,12 +12,75 @@ const labels = {
 };
 const errors = {
   429: "Превышен лимит запросов LLM. Попробуйте позже.",
-  502: "Бэкенд не получил разметку от LLM. Проверьте настройки модели или повторите позже.",
+  502: "Бэкенд не получил ответ от LLM. Проверьте настройки модели или повторите позже.",
   503: "LLM недоступна. Проверьте настройки бэкенда.",
   504: "LLM не успела ответить. Попробуйте ещё раз."
 };
 
-function renderSubtasks(container, subtasks, editText) {
+async function showSolver(panel, homework, task, date, edit) {
+  const request = {
+    subject: homework.subject_name, homework_description: homework.description,
+    task_description: task.description, output_format: task.output_format
+  };
+  const key = "solution:" + JSON.stringify([date, homework.id ?? null, request]);
+  const generate = panel.querySelector(".generate");
+  const answer = panel.querySelector(".answer");
+  const copy = panel.querySelector(".copy");
+  const status = panel.querySelector("small");
+  function display(text) {
+    answer.textContent = text;
+    answer.hidden = copy.hidden = false;
+    generate.textContent = "Перегенерировать";
+  }
+  generate.disabled = true;
+  try {
+    const cached = (await chrome.storage.local.get(key))[key];
+    if (cached?.content) display(cached.content);
+  } catch (error) {
+    console.error("Ошибка чтения решения", error);
+    status.textContent = "Не удалось прочитать сохранённый ответ.";
+  }
+  generate.disabled = false;
+  copy.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(answer.textContent);
+      status.textContent = "Скопировано";
+    } catch {
+      status.textContent = "Не удалось скопировать текст.";
+    }
+  };
+  generate.onclick = async () => {
+    generate.disabled = edit.disabled = true;
+    status.textContent = "Генерирую…";
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 65000);
+    try {
+      const response = await fetch("http://127.0.0.1:8000/api/solve/text", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        credentials: "omit", redirect: "error", signal: controller.signal, body: JSON.stringify(request)
+      });
+      if (!response.ok) throw new Error(errors[response.status] || "Ошибка HTTP " + response.status);
+      const result = await response.json();
+      if (typeof result.content !== "string" || !result.content.trim()) throw new Error("Пустой ответ.");
+      display(result.content);
+      status.textContent = "";
+      try {
+        await chrome.storage.local.set({ [key]: result });
+      } catch (error) {
+        console.error("Ошибка сохранения решения", error);
+        status.textContent = "Ответ готов, но сохранить его не удалось.";
+      }
+    } catch (error) {
+      status.textContent = controller.signal.aborted ? "Время ожидания истекло (65 секунд)."
+        : error instanceof TypeError ? "Нет связи с бэкендом." : error.message;
+    } finally {
+      clearTimeout(timer);
+      generate.disabled = edit.disabled = false;
+    }
+  };
+}
+
+function renderSubtasks(container, subtasks, homework, date, editText) {
   container.replaceChildren();
   for (const task of subtasks) {
     const row = append(container, "div", "");
@@ -38,10 +101,18 @@ function renderSubtasks(container, subtasks, editText) {
       append(row, "span", "· " + task.output_format);
     }
     const edit = append(row, "button", "Исправить");
+    function loadSolution() {
+      const panel = document.querySelector("#text-solution").content.firstElementChild.cloneNode(true);
+      row.querySelector(".solution")?.remove();
+      row.append(panel);
+      showSolver(panel, homework, task, date, edit);
+    }
+    if (task.type === "generate_text") loadSolution();
     edit.onclick = async () => {
       const value = window.prompt("Формулировка подзадачи", task.description)?.trim();
       if (value && value !== task.description && await editText(task, value)) {
         description.textContent = value;
+        if (task.type === "generate_text") loadSolution();
       }
     };
     if (task.needs_manual_upload === true) {
@@ -91,7 +162,7 @@ async function showDay(date, tasks) {
     return chrome.storage.local.set({ [key]: { signature, groups, editedItems } });
   }
   function display() {
-    groups.forEach((subtasks, i) => renderSubtasks(containers[i], subtasks, async (task, value) => {
+    groups.forEach((subtasks, i) => renderSubtasks(containers[i], subtasks, tasks[i], date, async (task, value) => {
       main.inert = true;
       route.disabled = true;
       const previous = task.description;
@@ -157,6 +228,9 @@ async function showDay(date, tasks) {
       try {
         await persist();
         status.textContent = "Разметка сохранена.";
+        const url = new URL(location.href);
+        url.searchParams.delete("autoroute");
+        history.replaceState(null, "", url);
       } catch (error) {
         console.error("Ошибка chrome.storage.local.set", key, error);
         status.textContent = "Разметка готова, но сохранить её в браузере не удалось.";

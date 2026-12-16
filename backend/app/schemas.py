@@ -61,9 +61,25 @@ class RoutedAttachment(AttachmentTask):
     needs_manual_upload: bool
 
 
+OutputFormat = Literal["report", "essay", "table", "qa", "summary", "other"]
+
+
+class SolveTextRequest(BaseModel):
+    subject: str
+    homework_description: str
+    task_description: str = Field(min_length=1)
+    output_format: OutputFormat
+    grade: int = 11
+
+
+class SolveTextResponse(BaseModel):
+    content: str
+    model: str
+
+
 class WritingTask(Subtask):
     type: Literal[TaskType.generate_text]
-    output_format: Literal["report", "table", "qa", "summary", "other"]
+    output_format: OutputFormat
 
 
 class IgnoredTask(Subtask):

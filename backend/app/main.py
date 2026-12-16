@@ -7,8 +7,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from openai import APITimeoutError, AsyncOpenAI, OpenAIError, RateLimitError
 
 from app.config import Settings
-from app.schemas import HomeworkItem, RoutedHomework
+from app.schemas import (
+    HomeworkItem,
+    RoutedHomework,
+    SolveTextRequest,
+    SolveTextResponse,
+)
 from app.services.router import route_homework
+from app.services.solver import solve_text
 
 app = FastAPI(title="HW Copilot")
 app.add_middleware(
@@ -29,7 +35,14 @@ async def get_client(settings: Config) -> AsyncIterator[AsyncOpenAI]:
         timeout=settings.llm_timeout_seconds,
         max_retries=0,
     ) as client:
-        yield client
+        try:
+            yield client
+        except (APITimeoutError, TimeoutError) as exc:
+            raise HTTPException(504, "Истекло время ожидания ответа LLM") from exc
+        except RateLimitError as exc:
+            raise HTTPException(429, "Превышен лимит запросов LLM") from exc
+        except (OpenAIError, ValueError) as exc:
+            raise HTTPException(502, "Не удалось получить ответ от LLM") from exc
 
 
 @app.get("/health")
@@ -43,15 +56,20 @@ async def route(
     settings: Config,
     client: Annotated[AsyncOpenAI, Depends(get_client)],
 ) -> list[RoutedHomework]:
-    try:
-        results = []
-        for item in items:
-            async with asyncio.timeout(settings.llm_timeout_seconds):
-                results.append(await route_homework(item, client, settings.llm_model))
-        return results
-    except (APITimeoutError, TimeoutError) as exc:
-        raise HTTPException(504, "Истекло время ожидания ответа LLM") from exc
-    except RateLimitError as exc:
-        raise HTTPException(429, "Превышен лимит запросов LLM") from exc
-    except (OpenAIError, ValueError) as exc:
-        raise HTTPException(502, "Не удалось получить разметку от LLM") from exc
+    results = []
+    for item in items:
+        async with asyncio.timeout(settings.llm_timeout_seconds):
+            results.append(await route_homework(item, client, settings.llm_model))
+    return results
+
+
+@app.post("/api/solve/text")
+async def solve(
+    task: SolveTextRequest,
+    settings: Config,
+    client: Annotated[AsyncOpenAI, Depends(get_client)],
+) -> SolveTextResponse:
+    async with asyncio.timeout(settings.llm_timeout_seconds):
+        return await solve_text(
+            task, client, settings.llm_solver_model or settings.llm_model
+        )
