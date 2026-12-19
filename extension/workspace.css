@@ -6,6 +6,8 @@ h1, h2, p { margin: 0; }
 h1 { font-size: clamp(28px, 5vw, 44px); font-weight: 650; letter-spacing: -.04em; }
 h2 { font-size: 20px; }
 #summary, #status, small { color: #536258; }
+#day-picker { margin-left: auto; }
+#day { font: inherit; margin-left: 4px; padding: 6px; border: 1px solid #aebfb4; border-radius: 8px; background: white; }
 #status:not(:empty) { margin-top: 12px; }
 main { display: grid; gap: 14px; margin-top: 22px; }
 article { background: white; padding: 20px 24px; border: 1px solid #dde4de; border-radius: 12px; overflow-wrap: anywhere; }
@@ -18,6 +20,8 @@ button:disabled { opacity: .6; cursor: wait; }
 .subtask-description { font-weight: 600; white-space: pre-wrap; }
 .solution { flex-basis: 100%; }
 .solution small { margin-left: 8px; }
+.file-picker { margin: 0 0 10px; padding: 10px 14px; border: 1px solid #dde4de; border-radius: 8px; }
+.file-picker ul:empty { display: none; }
 .answer { white-space: pre-wrap; line-height: 1.65; font-size: 16px; background: #f5f7f5; border-radius: 8px; padding: 16px; margin: 10px 0; }
 .badge { border-radius: 6px; padding: 2px 8px; font-weight: 600; }
 .gdz_lookup { background: #dceaff; color: #174587; }

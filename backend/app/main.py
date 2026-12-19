@@ -2,7 +2,8 @@ import asyncio
 from collections.abc import AsyncIterator
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from openai import APITimeoutError, AsyncOpenAI, OpenAIError, RateLimitError
 
@@ -13,8 +14,9 @@ from app.schemas import (
     SolveTextRequest,
     SolveTextResponse,
 )
+from app.services.file_parser import parse_files
 from app.services.router import route_homework
-from app.services.solver import solve_text
+from app.services.solver import solve_attachment_task, solve_text
 
 app = FastAPI(title="HW Copilot")
 app.add_middleware(
@@ -72,4 +74,23 @@ async def solve(
     async with asyncio.timeout(settings.llm_timeout_seconds):
         return await solve_text(
             task, client, settings.llm_solver_model or settings.llm_model
+        )
+
+
+@app.post("/api/solve/attachment")
+async def solve_attachment(
+    subject_name: Annotated[str, Form()],
+    description: Annotated[str, Form()],
+    settings: Config,
+    client: Annotated[AsyncOpenAI, Depends(get_client)],
+    files: Annotated[list[UploadFile], File(default_factory=list)],
+    subtask_title: Annotated[str | None, Form()] = None,
+) -> SolveTextResponse:
+    try:
+        parsed = await run_in_threadpool(parse_files, files, settings)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    async with asyncio.timeout(settings.llm_timeout_seconds):
+        return await solve_attachment_task(
+            subject_name, description, subtask_title, parsed, settings, client
         )

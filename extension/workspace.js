@@ -1,4 +1,5 @@
 const main = document.querySelector("main");
+const API_BASE_URL = "http://127.0.0.1:8000";
 
 function append(parent, tag, text) {
   const node = document.createElement(tag);
@@ -22,11 +23,32 @@ async function showSolver(panel, homework, task, date, edit) {
     subject: homework.subject_name, homework_description: homework.description,
     task_description: task.description, output_format: task.output_format
   };
-  const key = "solution:" + JSON.stringify([date, homework.id ?? null, request]);
+  const attachment = task.type === "attachment_task" || task.needs_manual_upload === true;
+  const key = (attachment ? "attachment:" : "solution:") + JSON.stringify([date, homework.id ?? null, request]);
   const generate = panel.querySelector(".generate");
   const answer = panel.querySelector(".answer");
   const copy = panel.querySelector(".copy");
   const status = panel.querySelector("small");
+  const picker = panel.querySelector(".file-picker");
+  const input = picker.querySelector("input");
+  const clear = picker.querySelector(".clear");
+  picker.hidden = !attachment;
+  picker.disabled = true;
+  if (attachment) generate.textContent = "Решить по файлам";
+  input.onchange = () => {
+    const list = picker.querySelector("ul");
+    list.replaceChildren();
+    for (const file of input.files) append(list, "li", file.name + " · " + file.size + " байт");
+    generate.disabled = !input.files.length;
+    clear.hidden = !input.files.length;
+    answer.hidden = copy.hidden = true;
+    generate.textContent = "Решить по файлам";
+    status.textContent = "";
+  };
+  clear.onclick = () => {
+    input.value = "";
+    input.onchange();
+  };
   function display(text) {
     answer.textContent = text;
     answer.hidden = copy.hidden = false;
@@ -40,7 +62,8 @@ async function showSolver(panel, homework, task, date, edit) {
     console.error("Ошибка чтения решения", error);
     status.textContent = "Не удалось прочитать сохранённый ответ.";
   }
-  generate.disabled = false;
+  picker.disabled = false;
+  generate.disabled = attachment && !input.files.length;
   copy.onclick = async () => {
     try {
       await navigator.clipboard.writeText(answer.textContent);
@@ -51,15 +74,28 @@ async function showSolver(panel, homework, task, date, edit) {
   };
   generate.onclick = async () => {
     generate.disabled = edit.disabled = true;
+    picker.disabled = true;
     status.textContent = "Генерирую…";
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 65000);
+    const seconds = attachment ? 120 : 65;
+    const timer = setTimeout(() => controller.abort(), seconds * 1000);
     try {
-      const response = await fetch("http://127.0.0.1:8000/api/solve/text", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        credentials: "omit", redirect: "error", signal: controller.signal, body: JSON.stringify(request)
+      let body = JSON.stringify(request);
+      if (attachment) {
+        body = new FormData();
+        body.set("subject_name", homework.subject_name);
+        body.set("description", homework.description);
+        body.set("subtask_title", task.description);
+        for (const file of input.files) body.append("files", file);
+      }
+      const response = await fetch(API_BASE_URL + (attachment ? "/api/solve/attachment" : "/api/solve/text"), {
+        method: "POST", headers: attachment ? {} : { "Content-Type": "application/json" },
+        credentials: "omit", redirect: "error", signal: controller.signal, body
       });
-      if (!response.ok) throw new Error(errors[response.status] || "Ошибка HTTP " + response.status);
+      if (!response.ok) {
+        const detail = (await response.json().catch(() => ({}))).detail;
+        throw new Error(typeof detail === "string" ? detail : errors[response.status] || "Ошибка HTTP " + response.status);
+      }
       const result = await response.json();
       if (typeof result.content !== "string" || !result.content.trim()) throw new Error("Пустой ответ.");
       display(result.content);
@@ -71,11 +107,12 @@ async function showSolver(panel, homework, task, date, edit) {
         status.textContent = "Ответ готов, но сохранить его не удалось.";
       }
     } catch (error) {
-      status.textContent = controller.signal.aborted ? "Время ожидания истекло (65 секунд)."
+      status.textContent = controller.signal.aborted ? "Время ожидания истекло (" + seconds + " секунд)."
         : error instanceof TypeError ? "Нет связи с бэкендом." : error.message;
     } finally {
       clearTimeout(timer);
-      generate.disabled = edit.disabled = false;
+      generate.disabled = attachment && !input.files.length;
+      edit.disabled = picker.disabled = false;
     }
   };
 }
@@ -107,27 +144,15 @@ function renderSubtasks(container, subtasks, homework, date, editText) {
       row.append(panel);
       showSolver(panel, homework, task, date, edit);
     }
-    if (task.type === "generate_text") loadSolution();
+    const solvable = ["generate_text", "attachment_task"].includes(task.type) || task.needs_manual_upload;
+    if (solvable) loadSolution();
     edit.onclick = async () => {
       const value = window.prompt("Формулировка подзадачи", task.description)?.trim();
       if (value && value !== task.description && await editText(task, value)) {
         description.textContent = value;
-        if (task.type === "generate_text") loadSolution();
+        if (solvable) loadSolution();
       }
     };
-    if (task.needs_manual_upload === true) {
-      const button = append(row, "button", "Прикрепить файл");
-      const input = append(row, "input", "");
-      input.type = "file";
-      input.hidden = true;
-      const info = append(row, "small", "");
-      button.onclick = () => input.click();
-      input.onchange = () => {
-        const file = input.files[0];
-        if (file) info.textContent = file.name + " (" + file.size + " байт)";
-        input.value = "";
-      };
-    }
   }
 }
 
@@ -209,7 +234,7 @@ async function showDay(date, tasks) {
     try {
       let response;
       try {
-        response = await fetch("http://127.0.0.1:8000/api/route", {
+        response = await fetch(API_BASE_URL + "/api/route", {
           method: "POST", headers: { "Content-Type": "application/json" },
           credentials: "omit", redirect: "error", signal: controller.signal, body
         });
@@ -265,9 +290,26 @@ async function showHomework() {
     append(main, "p", "Откройте раздел домашних заданий на Госуслугах и обновите страницу.");
     return;
   }
-  const day = selectedDay(result.dates);
-  if (day) await showDay(...day);
-  else append(main, "p", "Данных пока нет. Откройте нужную неделю на странице ДЗ на Госуслугах.");
+  const days = result.dates.filter(([, tasks]) => tasks.length);
+  const url = new URL(location.href);
+  const requested = url.searchParams.get("date");
+  const day = days.find(([date]) => date === requested) ?? selectedDay(days);
+  if (!day) {
+    append(main, "p", "Данных пока нет. Откройте нужную неделю на странице ДЗ на Госуслугах.");
+    return;
+  }
+  const select = document.querySelector("#day");
+  for (const [date, tasks] of days) {
+    select.add(new Option(displayDate(date) + " · " + taskCount(tasks.length), date));
+  }
+  select.value = day[0];
+  document.querySelector("#day-picker").hidden = days.length < 2;
+  select.onchange = () => {
+    url.searchParams.set("date", select.value);
+    url.searchParams.delete("autoroute");
+    location.assign(url);
+  };
+  await showDay(...day);
 }
 
 showHomework();
