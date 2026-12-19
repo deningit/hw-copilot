@@ -5,6 +5,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
+    gdz_cache_dir: Path = Path(__file__).resolve().parents[1] / ".cache" / "gdz"
+    gdz_cache_days: int = 7
+    gdz_timeout_seconds: PositiveFloat = 20
     model_config = SettingsConfigDict(
         env_file=Path(__file__).resolve().parents[2] / ".env",
         env_file_encoding="utf-8",

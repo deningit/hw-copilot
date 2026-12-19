@@ -2,6 +2,7 @@ import asyncio
 from collections.abc import AsyncIterator
 from typing import Annotated
 
+import httpx
 from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
@@ -9,12 +10,15 @@ from openai import APITimeoutError, AsyncOpenAI, OpenAIError, RateLimitError
 
 from app.config import Settings
 from app.schemas import (
+    GdzLookupRequest,
+    GdzLookupResponse,
     HomeworkItem,
     RoutedHomework,
     SolveTextRequest,
     SolveTextResponse,
 )
 from app.services.file_parser import parse_files
+from app.services.gdz import lookup
 from app.services.router import route_homework
 from app.services.solver import solve_attachment_task, solve_text
 
@@ -50,6 +54,24 @@ async def get_client(settings: Config) -> AsyncIterator[AsyncOpenAI]:
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.post("/api/gdz/lookup")
+async def gdz_lookup(request: GdzLookupRequest, settings: Config) -> GdzLookupResponse:
+    async with httpx.AsyncClient(
+        timeout=settings.gdz_timeout_seconds,
+        headers={
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36"
+        },
+    ) as client:
+        try:
+            return await lookup(request, client, settings)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        except httpx.HTTPError as exc:
+            raise HTTPException(
+                502, "Не удалось загрузить оглавление с gdz.ru."
+            ) from exc
 
 
 @app.post("/api/route")

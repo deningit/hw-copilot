@@ -94,3 +94,30 @@ class Classification(BaseModel):
 class RoutedHomework(BaseModel):
     homework: HomeworkItem
     subtasks: list[TextbookTask | RoutedAttachment | WritingTask | IgnoredTask]
+
+
+class GdzLookupRequest(BaseModel):
+    subject_name: str
+    description: str
+    textbook_url: str | None = None
+    section_path: list[str] | None = None
+    items: list[str] | None = None
+    page_offset: int = 0
+
+
+class GdzItemSolution(BaseModel):
+    item: str
+    source_url: str | None = None
+    images: list[str] = Field(default_factory=list)
+    text: str | None = None
+    error: str | None = None
+
+
+class GdzLookupResponse(BaseModel):
+    textbook_url: str
+    resolved_section: list[str] | None = None
+    prev_section: list[str] | None = None
+    next_section: list[str] | None = None
+    available_sections: list[list[str]]
+    solutions: list[GdzItemSolution] = Field(default_factory=list)
+    warning: str | None = None

@@ -1,5 +1,127 @@
 const main = document.querySelector("main");
 const API_BASE_URL = "http://127.0.0.1:8000";
+const rainbow = "https://gdz.ru/class-11/english/rainbow-afanasjeva/";
+let books = {};
+function bookFor(subject) {
+  return books[subject] || (/английский|english/i.test(subject) ? books["Английский язык"] || rainbow : "");
+}
+
+async function saveBook(subject, value) {
+  const url = value.trim().replace(/\/?$/, "/");
+  if (!/^https:\/\/(www\.)?gdz\.ru\/(?:[\w-]+\/)+$/.test(url)) throw new Error("Укажите ссылку на учебник на gdz.ru.");
+  const next = { ...books, [subject]: url };
+  await chrome.storage.local.set({ gdzBooks: next });
+  books = next;
+}
+
+async function setupBooks(subjects) {
+  books = (await chrome.storage.local.get("gdzBooks")).gdzBooks || {};
+  const panel = document.querySelector("#books");
+  const toggle = document.querySelector("#books-toggle");
+  toggle.onclick = () => {
+    panel.hidden = !panel.hidden;
+    toggle.setAttribute("aria-expanded", String(!panel.hidden));
+    panel.replaceChildren();
+    for (const subject of new Set(["Английский язык", ...subjects, ...Object.keys(books)])) {
+      const label = append(panel, "label", subject);
+      const input = append(label, "input", "");
+      input.type = "url";
+      input.value = bookFor(subject);
+      input.placeholder = "Ссылка на учебник gdz.ru";
+      const save = append(label, "button", "Сохранить");
+      const message = append(label, "small", "");
+      save.onclick = async () => {
+        try { await saveBook(subject, input.value); message.textContent = "Сохранено"; }
+        catch (error) { message.textContent = error.message; }
+      };
+    }
+  };
+}
+
+async function showGdz(panel, homework, task, date) {
+  const subject = homework.subject_name;
+  const field = append(panel, "input", "");
+  field.placeholder = "Ссылка на учебник gdz.ru";
+  field.hidden = Boolean(bookFor(subject));
+  const find = append(panel, "button", field.hidden ? "Найти в ГДЗ" : "Сохранить и найти");
+  const message = append(panel, "p", "");
+  const results = append(panel, "fieldset", "");
+  results.hidden = true;
+  const ref = task.textbook_ref;
+  const description = [task.description, homework.description, ref.page && "стр. " + ref.page].filter(Boolean).join(" ");
+  const cacheKey = () => "gdz:v2:" + JSON.stringify([date, homework.id, subject, bookFor(subject), description, ref.numbers]);
+  function display(data) {
+    results.hidden = false;
+    results.replaceChildren();
+    message.textContent = data.warning || "";
+    const nav = append(results, "nav", "");
+    for (const [label, path] of [["← Пред.", data.prev_section], ["След. →", data.next_section]]) {
+      const button = append(nav, "button", label);
+      button.disabled = !path;
+      button.onclick = () => search(path);
+    }
+    const select = append(nav, "select", "");
+    select.setAttribute("aria-label", "Раздел учебника");
+    for (const path of data.available_sections) select.add(new Option(path.join(" / ") || "Все упражнения", JSON.stringify(path)));
+    select.value = JSON.stringify(data.resolved_section);
+    select.onchange = () => search(JSON.parse(select.value));
+    for (const item of data.solutions) {
+      append(results, "h3", "№ " + item.item);
+      for (const src of item.images) {
+        const zoom = append(results, "button", "");
+        zoom.className = "zoom";
+        const image = append(zoom, "img", "");
+        image.src = src;
+        image.alt = "Решение № " + item.item;
+        zoom.onclick = () => {
+          const dialog = document.querySelector("#full-image");
+          dialog.querySelector("img").src = src;
+          dialog.querySelector("button").onclick = () => dialog.close();
+          dialog.showModal();
+        };
+      }
+      if (item.text || item.error) append(results, "p", item.text || item.error);
+      if (item.source_url) {
+        const link = append(results, "a", "Открыть на gdz.ru ↗");
+        link.href = item.source_url;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+      }
+    }
+  }
+  async function search(path = null) {
+    find.disabled = results.disabled = true;
+    message.textContent = "Ищу решение…";
+    try {
+      if (!field.hidden && field.value.trim()) await saveBook(subject, field.value);
+      field.hidden = Boolean(bookFor(subject));
+      if (!field.hidden) throw new Error("Укажите ссылку на учебник.");
+      find.textContent = "Найти в ГДЗ";
+      const key = cacheKey();
+      const response = await fetch(API_BASE_URL + "/api/gdz/lookup", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        credentials: "omit", redirect: "error", body: JSON.stringify({
+          subject_name: subject, textbook_url: bookFor(subject), description,
+          section_path: path, items: ref.numbers.length ? ref.numbers : null
+        })
+      });
+      if (!response.ok) throw new Error((await response.json()).detail || "Ошибка поиска ГДЗ");
+      const data = await response.json();
+      display(data);
+      try { await chrome.storage.local.set({ [key]: data }); }
+      catch { message.textContent += " Результат показан, но не поместился в кэш."; }
+    } catch (error) { message.textContent = error.message; }
+    finally { find.disabled = results.disabled = false; }
+  }
+  find.disabled = true;
+  try {
+    const key = cacheKey();
+    const cached = (await chrome.storage.local.get(key))[key];
+    if (cached) display(cached);
+  } catch { message.textContent = "Не удалось прочитать кэш ГДЗ."; }
+  find.disabled = false;
+  find.onclick = () => search();
+}
 
 function append(parent, tag, text) {
   const node = document.createElement(tag);
@@ -138,6 +260,13 @@ function renderSubtasks(container, subtasks, homework, date, editText) {
       append(row, "span", "· " + task.output_format);
     }
     const edit = append(row, "button", "Исправить");
+    function loadGdz() {
+      row.querySelector(".gdz-panel")?.remove();
+      const panel = append(row, "div", "");
+      panel.className = "gdz-panel";
+      showGdz(panel, homework, task, date);
+    }
+    if (task.type === "gdz_lookup") loadGdz();
     function loadSolution() {
       const panel = document.querySelector("#text-solution").content.firstElementChild.cloneNode(true);
       row.querySelector(".solution")?.remove();
@@ -150,6 +279,7 @@ function renderSubtasks(container, subtasks, homework, date, editText) {
       const value = window.prompt("Формулировка подзадачи", task.description)?.trim();
       if (value && value !== task.description && await editText(task, value)) {
         description.textContent = value;
+        if (task.type === "gdz_lookup") loadGdz();
         if (solvable) loadSolution();
       }
     };
@@ -291,6 +421,7 @@ async function showHomework() {
     return;
   }
   const days = result.dates.filter(([, tasks]) => tasks.length);
+  await setupBooks(days.flatMap(([, tasks]) => tasks.map(task => task.subject_name)));
   const url = new URL(location.href);
   const requested = url.searchParams.get("date");
   const day = days.find(([date]) => date === requested) ?? selectedDay(days);

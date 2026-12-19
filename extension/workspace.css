@@ -28,3 +28,11 @@ button:disabled { opacity: .6; cursor: wait; }
 .attachment_task { background: #ffead0; color: #783900; }
 .generate_text { background: #d9f3df; color: #195e32; }
 .ignore { background: #eef0f2; color: #515966; }
+.gdz-panel { flex-basis: 100%; }
+.gdz-panel fieldset, #books { border: 1px solid #dde4de; border-radius: 8px; padding: 12px; }
+.gdz-panel nav, #books label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
+.gdz-panel img { display: block; max-width: 100%; cursor: zoom-in; }
+.gdz-panel .zoom { display: block; max-width: 100%; padding: 0; border: 0; }
+#books input { flex: 1; min-width: 220px; }
+#full-image { max-width: 95vw; max-height: 90vh; overflow: auto; }
+#full-image img { display: block; max-width: none; }
