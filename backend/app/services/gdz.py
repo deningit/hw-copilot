@@ -116,7 +116,9 @@ async def solution(
             blocks = editions[max(editions)]
         seen = set()
         for block in blocks:
-            images = block.select('img[src*="/images/tasks/"], img[data-src*="/images/tasks/"]')
+            images = block.select(
+                'img[src*="/images/tasks/"], img[data-src*="/images/tasks/"]'
+            )
             for img in images or block.select("img"):
                 src = urljoin(url, img.get("data-src") or img.get("src") or "")
                 parts = urlsplit(src)
@@ -204,10 +206,45 @@ async def lookup(
             for p in paths
             if all(x.casefold() in [s.casefold() for s in p] for x in explicit)
         ]
+        grade = re.search(
+            r"\b(\d{1,2})(?:-й|-го)?\s+класс(?:а|е)?\b", req.description, re.IGNORECASE
+        )
+        if grade:
+            label = f"{grade[1]} класс"
+            by_grade = [p for p in matches if label in [s.casefold() for s in p]]
+            if by_grade:
+                matches = by_grade
         if mapped in matches:
             section = mapped
         elif len(matches) == 1:
             section = matches[0]
+        elif numbers and matches:
+            wanted = set(numbers)
+            found = {tuple(path): set() for path in matches}
+            for entry in index:
+                path = tuple(entry.path)
+                if path in found and entry.item in wanted:
+                    found[path].add(entry.item)
+            candidates = [
+                list(path) for path, items in found.items() if items == wanted
+            ]
+            partial = [list(path) for path, items in found.items() if items]
+            choices = candidates or partial
+            if len(choices) == 1:
+                section = choices[0]
+            else:
+                result.available_sections = choices or matches
+                if candidates:
+                    result.warning = (
+                        "Номера есть в нескольких разделах. Уточните раздел."
+                    )
+                elif partial:
+                    result.warning = (
+                        "В этих разделах найдена только часть номеров. Выберите раздел."
+                    )
+                else:
+                    result.warning = "Запрошенные номера в оглавлении не найдены."
+                return result
     if section not in paths:
         result.warning = (
             "Выберите раздел оглавления." if paths else "Оглавление не найдено."

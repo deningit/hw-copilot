@@ -48,9 +48,12 @@ async function showGdz(panel, homework, task, date) {
   const results = append(panel, "fieldset", "");
   results.hidden = true;
   const ref = task.textbook_ref;
+  let solvedBook = null;
   const description = [task.description, homework.description, ref.page && "стр. " + ref.page].filter(Boolean).join(" ");
   const cacheKey = () => "gdz:v2:" + JSON.stringify([date, homework.id, subject, bookFor(subject), description, ref.numbers]);
   function display(data) {
+    solvedBook = data.solutions.length && data.solutions.every(item =>
+      !item.error && (item.images.length || item.text)) ? data.textbook_url : null;
     results.hidden = false;
     results.replaceChildren();
     message.textContent = data.warning || "";
@@ -58,13 +61,13 @@ async function showGdz(panel, homework, task, date) {
     for (const [label, path] of [["← Пред.", data.prev_section], ["След. →", data.next_section]]) {
       const button = append(nav, "button", label);
       button.disabled = !path;
-      button.onclick = () => search(path);
+      button.onclick = () => run(path);
     }
     const select = append(nav, "select", "");
     select.setAttribute("aria-label", "Раздел учебника");
     for (const path of data.available_sections) select.add(new Option(path.join(" / ") || "Все упражнения", JSON.stringify(path)));
     select.value = JSON.stringify(data.resolved_section);
-    select.onchange = () => search(JSON.parse(select.value));
+    select.onchange = () => run(JSON.parse(select.value));
     for (const item of data.solutions) {
       append(results, "h3", "№ " + item.item);
       for (const src of item.images) {
@@ -110,7 +113,8 @@ async function showGdz(panel, homework, task, date) {
       display(data);
       try { await chrome.storage.local.set({ [key]: data }); }
       catch { message.textContent += " Результат показан, но не поместился в кэш."; }
-    } catch (error) { message.textContent = error.message; }
+      return Boolean(solvedBook);
+    } catch (error) { message.textContent = error.message; return false; }
     finally { find.disabled = results.disabled = false; }
   }
   find.disabled = true;
@@ -120,7 +124,15 @@ async function showGdz(panel, homework, task, date) {
     if (cached) display(cached);
   } catch { message.textContent = "Не удалось прочитать кэш ГДЗ."; }
   find.disabled = false;
-  find.onclick = () => search();
+  const run = (path = null) => runOnce(panel, () => search(path));
+  find.onclick = () => run();
+  panel.eligible = () => Boolean(bookFor(subject));
+  panel.solve = () => panel.pending || (solvedBook === bookFor(subject) ? true : run());
+}
+
+function runOnce(panel, action) {
+  if (!panel.pending) panel.pending = action().finally(() => { panel.pending = null; });
+  return panel.pending;
 }
 
 function append(parent, tag, text) {
@@ -194,7 +206,7 @@ async function showSolver(panel, homework, task, date, edit) {
       status.textContent = "Не удалось скопировать текст.";
     }
   };
-  generate.onclick = async () => {
+  generate.onclick = () => runOnce(panel, async () => {
     generate.disabled = edit.disabled = true;
     picker.disabled = true;
     status.textContent = "Генерирую…";
@@ -228,15 +240,21 @@ async function showSolver(panel, homework, task, date, edit) {
         console.error("Ошибка сохранения решения", error);
         status.textContent = "Ответ готов, но сохранить его не удалось.";
       }
+      return true;
     } catch (error) {
       status.textContent = controller.signal.aborted ? "Время ожидания истекло (" + seconds + " секунд)."
         : error instanceof TypeError ? "Нет связи с бэкендом." : error.message;
+      return false;
     } finally {
       clearTimeout(timer);
       generate.disabled = attachment && !input.files.length;
       edit.disabled = picker.disabled = false;
     }
-  };
+  });
+  if (!attachment) {
+    panel.eligible = () => true;
+    panel.solve = () => panel.pending || (!answer.hidden || generate.onclick());
+  }
 }
 
 function renderSubtasks(container, subtasks, homework, date, editText) {
@@ -264,14 +282,14 @@ function renderSubtasks(container, subtasks, homework, date, editText) {
       row.querySelector(".gdz-panel")?.remove();
       const panel = append(row, "div", "");
       panel.className = "gdz-panel";
-      showGdz(panel, homework, task, date);
+      panel.ready = showGdz(panel, homework, task, date);
     }
     if (task.type === "gdz_lookup") loadGdz();
     function loadSolution() {
       const panel = document.querySelector("#text-solution").content.firstElementChild.cloneNode(true);
       row.querySelector(".solution")?.remove();
       row.append(panel);
-      showSolver(panel, homework, task, date, edit);
+      panel.ready = showSolver(panel, homework, task, date, edit);
     }
     const solvable = ["generate_text", "attachment_task"].includes(task.type) || task.needs_manual_upload;
     if (solvable) loadSolution();
@@ -291,6 +309,34 @@ async function showDay(date, tasks) {
   document.querySelector("#summary").textContent = "Данные схвачены · " + taskCount(tasks.length);
   const route = document.querySelector("#route");
   const status = document.querySelector("#status");
+  const solveDay = document.querySelector("#solve-day");
+  solveDay.onclick = async () => {
+    if (solveDay.disabled || route.disabled) return;
+    solveDay.disabled = route.disabled = main.inert = true;
+    const daySelect = document.querySelector("#day");
+    daySelect.disabled = true;
+    let solved = 0;
+    let failed = 0;
+    try {
+      const panels = [...main.querySelectorAll(".solution, .gdz-panel")];
+      await Promise.all(panels.map(panel => panel.ready));
+      const queue = panels.filter(panel => panel.eligible?.());
+      const progress = () => {
+        status.textContent = "Решено " + solved + " из " + queue.length + (failed ? " · Ошибок: " + failed : "");
+      };
+      progress();
+      for (const panel of queue) {
+        try {
+          if (await panel.solve()) solved++;
+          else failed++;
+        } catch { failed++; }
+        progress();
+      }
+      if (!queue.length) status.textContent = "На этот день нет текстовых заданий или ГДЗ с выбранным учебником.";
+    } finally {
+      solveDay.disabled = route.disabled = main.inert = daySelect.disabled = false;
+    }
+  };
   const containers = tasks.map(task => {
     const article = append(main, "article", "");
     append(article, "h2", task.subject_name);
@@ -317,9 +363,10 @@ async function showDay(date, tasks) {
     return chrome.storage.local.set({ [key]: { signature, groups, editedItems } });
   }
   function display() {
+    solveDay.hidden = false;
     groups.forEach((subtasks, i) => renderSubtasks(containers[i], subtasks, tasks[i], date, async (task, value) => {
       main.inert = true;
-      route.disabled = true;
+      solveDay.disabled = route.disabled = true;
       const previous = task.description;
       const wasEdited = editedItems.includes(i);
       task.description = value;
@@ -336,7 +383,7 @@ async function showDay(date, tasks) {
         return false;
       } finally {
         main.inert = false;
-        route.disabled = false;
+        solveDay.disabled = route.disabled = false;
       }
     }));
   }
@@ -356,7 +403,7 @@ async function showDay(date, tasks) {
   route.hidden = false;
   async function classify(force = false) {
     if (route.disabled) return;
-    route.disabled = true;
+    solveDay.disabled = route.disabled = true;
     main.inert = true;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 65000);
@@ -396,7 +443,7 @@ async function showDay(date, tasks) {
         : error.message;
     } finally {
       clearTimeout(timer);
-      route.disabled = false;
+      solveDay.disabled = route.disabled = false;
       main.inert = false;
     }
   }

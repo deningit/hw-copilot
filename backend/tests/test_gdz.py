@@ -54,8 +54,47 @@ def test_lookup(tmp_path):
             result = await lookup(req, client, settings)
             assert result.solutions[0].source_url == RAINBOW + "7-4/"
             assert result.solutions[1].error
+            req.section_path = None
+            req.description = "№ 4, 5"
+            req.items = None
+            result = await lookup(req, client, settings)
+            assert result.resolved_section == ["Unit 2", "Step 8"]
+            req.description = "№ 4"
+            result = await lookup(req, client, settings)
+            assert result.resolved_section is None
+            assert len(result.available_sections) == 3
+            assert "нескольких разделах" in result.warning
+            req.description = "№ 5, 99"
+            result = await lookup(req, client, settings)
+            assert result.resolved_section == ["Unit 2", "Step 8"]
+            assert result.solutions[0].text == "Answer five"
+            assert result.solutions[1].error
             assert seen.count(RAINBOW) == 1
             assert not any(url.endswith(("old.jpg", "older.jpg")) for url in seen)
+
+    asyncio.run(run())
+
+
+def test_geometry_grade(tmp_path):
+    def handle(request):
+        if str(request.url) == RAINBOW:
+            return httpx.Response(
+                200,
+                text='<h3>10 класс</h3><a href="10-4/">4</a>'
+                '<h3>11 класс</h3><a href="11-4/">4</a>',
+            )
+        return httpx.Response(200, text='<div class="solution">Ответ</div>')
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
+            req = GdzLookupRequest(
+                subject_name="Геометрия",
+                textbook_url=RAINBOW,
+                description="11 класс № 4",
+            )
+            result = await lookup(req, client, Settings(gdz_cache_dir=tmp_path))
+            assert result.resolved_section == ["11 класс"]
+            assert result.solutions[0].source_url == RAINBOW + "11-4/"
 
     asyncio.run(run())
 
